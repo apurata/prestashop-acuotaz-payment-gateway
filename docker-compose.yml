@@ -1,10 +1,10 @@
-# Local PrestaShop 1.7 — see README.md "Local development".
+# Local PrestaShop 9.1.5 / PHP 8.3 — see README.md "Local development".
 # Shop http://localhost:8080 | Admin http://localhost:8080/admin-dev
 # admin@apurata.local / apurata123
 # Never chown the bind-mounted modules/ps_apurata path (breaks host git).
 services:
   mysql:
-    image: mysql:5.7
+    image: mysql:8.0
     container_name: ps-apurata-mysql
     restart: unless-stopped
     environment:
@@ -16,13 +16,13 @@ services:
       - ps_apurata_net
 
   prestashop:
-    image: prestashop/prestashop:1.7
+    image: prestashop/prestashop:9.1.5-8.3
     container_name: ps-apurata-shop
     restart: unless-stopped
     depends_on:
       - mysql
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     environment:
       DB_SERVER: mysql
       DB_NAME: prestashop
