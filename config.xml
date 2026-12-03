@@ -2,7 +2,7 @@
 <module>
 	<name>ps_apurata</name>
 	<displayName><![CDATA[aCuotaz Apurata]]></displayName>
-	<version><![CDATA[2.1.0]]></version>
+	<version><![CDATA[0.3.0]]></version>
 	<description><![CDATA[Accept payments by bank transfer.]]></description>
 	<author><![CDATA[Apurata]]></author>
 	<tab><![CDATA[payments_gateways]]></tab>

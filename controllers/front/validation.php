@@ -99,7 +99,12 @@ class Ps_ApurataValidationModuleFrontController extends ModuleFrontController
                         '&amount=' . urlencode($total).
                         '&url_redir_on_canceled=' . urlencode($this->context->link->getPageLink('order')) .
                         '&url_redir_on_rejected=' . urlencode($this->context->link->getPageLink('order')) .
-                        '&url_redir_on_success=' . urlencode($this->context->link->getPageLink('order-confirmation')).
+                        '&url_redir_on_success=' . urlencode($this->context->link->getModuleLink(
+                            $this->module->name,
+                            'return',
+                            array('id_cart' => (int) $cart->id),
+                            true
+                        )).
                         '&customer_data__customer_id=' . urlencode($cart->id_customer) .
                         '&customer_data__billing_company=' . urlencode($address->company) .
                         '&customer_data__shipping_company=' . urlencode('') .

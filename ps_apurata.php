@@ -1,17 +1,17 @@
 <?php
 /**
- * Version:           0.2.6
+ * Version:           0.3.0
  * Plugin Name:       aCuotaz Apurata
  * Description:       Finance your purchases with a quick aCuotaz Apurata loan.
- * Requires PHP:      7.2
+ * Requires PHP:      8.1
  * Author:            Apurata
  * Author URI:        https://apurata.com/app
  * License:           GPL3
  * License URI:       https://www.gnu.org/licenses/gpl-3.0.html
  * Text Domain:       ps_apurata
  *
- * PRESTASHOP requires at least: 1.7.6.0
- * PRESTASHOP tested up to: 1.7.6.7
+ * PRESTASHOP requires at least: 8.0.0
+ * PRESTASHOP tested up to: 9.1.5
 */
 
 use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
@@ -35,10 +35,10 @@ class Ps_Apurata extends PaymentModule
     {
         $this->name = 'ps_apurata';
         $this->tab = 'payments_gateways';
-        $this->version = '0.2.8';
-        $this->ps_versions_compliancy = array('min' => '1.7.1.0', 'max' => _PS_VERSION_);
+        $this->version = '0.3.0';
+        $this->ps_versions_compliancy = array('min' => '8.0.0', 'max' => '9.99.99');
         $this->author = 'Apurata';
-        $this->controllers = array('payment', 'validation');
+        $this->controllers = array('payment', 'validation', 'updateorder', 'return');
         $this->is_eu_compatible = 1;
 
         $this->currencies = true;
@@ -124,9 +124,7 @@ class Ps_Apurata extends PaymentModule
             !$this->registerHook('paymentReturn') ||
             !$this->registerHook('paymentOptions') ||
             !$this->registerHook('displayShoppingCartFooter') ||
-            !$this->registerHook('displayAdminLogin')||
-            !$this->registerHook('displayProductPriceBlock')||
-            !$this->registerHook('displayHeader')){
+            !$this->registerHook('displayProductPriceBlock')){
             return false;
         }
 
@@ -253,54 +251,27 @@ EOF;
             return;
         }
 
-        $state = $params['order']->getCurrentState();
-        if (
-            in_array(
-                $state,
-                array(
-                    Configuration::get('PS_OS_BANKWIRE'),
-                    Configuration::get('PS_OS_OUTOFSTOCK'),
-                    Configuration::get('PS_OS_OUTOFSTOCK_UNPAID'),
-                )
-        )) {
-            $bankwireOwner = $this->owner;
-            if (!$bankwireOwner) {
-                $bankwireOwner = '___________';
-            }
-
-            $bankwireDetails = Tools::nl2br($this->details);
-            if (!$bankwireDetails) {
-                $bankwireDetails = '___________';
-            }
-
-            $bankwireAddress = Tools::nl2br($this->address);
-            if (!$bankwireAddress) {
-                $bankwireAddress = '___________';
-            }
-
-            $totalToPaid = $params['order']->getOrdersTotalPaid() - $params['order']->getTotalPaid();
-            $this->smarty->assign(array(
-                'shop_name' => $this->context->shop->name,
-                'total' => Tools::displayPrice(
-                    $totalToPaid,
-                    new Currency($params['order']->id_currency),
-                    false
-                ),
-                'bankwireDetails' => $bankwireDetails,
-                'bankwireAddress' => $bankwireAddress,
-                'bankwireOwner' => $bankwireOwner,
-                'status' => 'ok',
-                'reference' => $params['order']->reference,
-                'contact_url' => $this->context->link->getPageLink('contact', true)
-            ));
+        $order = $params['order'];
+        $state = (int) $order->getCurrentState();
+        $paidStates = array(
+            (int) Configuration::get('PS_OS_PAYMENT'),
+            (int) Configuration::get('PS_OS_OUTOFSTOCK'),
+        );
+        if (in_array($state, $paidStates, true)) {
+            $status = 'ok';
+        } elseif ($state === (int) Configuration::get('PS_OS_APURATA')) {
+            $status = 'pending';
         } else {
-            $this->smarty->assign(
-                array(
-                    'status' => 'failed',
-                    'contact_url' => $this->context->link->getPageLink('contact', true),
-                )
-            );
+            $status = 'failed';
         }
+
+        $this->smarty->assign(array(
+            'shop_name' => $this->context->shop->name,
+            'total' => $this->formatPrice($order->total_paid, new Currency($order->id_currency)),
+            'status' => $status,
+            'reference' => $order->reference,
+            'contact_url' => $this->context->link->getPageLink('contact', true),
+        ));
 
         return $this->fetch('module:ps_apurata/views/templates/hook/payment_return.tpl');
     }
@@ -508,7 +479,7 @@ EOF;
         $cart = $this->context->cart;
         $total = sprintf(
             $this->trans('%1$s (tax incl.)', array(), 'Modules.Wirepayment.Shop'),
-            Tools::displayPrice($cart->getOrderTotal(true, Cart::BOTH))
+            $this->formatPrice($cart->getOrderTotal(true, Cart::BOTH))
         );
 
          $bankwireOwner = $this->owner;
@@ -534,16 +505,21 @@ EOF;
         );
     }
 
+    public function formatPrice($price, $currency = null)
+    {
+        $currency = $currency ?: $this->context->currency;
+        if (is_int($currency) || (is_string($currency) && ctype_digit((string) $currency))) {
+            $currency = new Currency((int) $currency);
+        }
+        $isoCode = is_object($currency) ? $currency->iso_code : $this->context->currency->iso_code;
+
+        return $this->context->getCurrentLocale()->formatPrice((float) $price, $isoCode);
+    }
+
     public function generateApurataAddon($pageType, $params, $total, $variable_price=FALSE)
     {
+        // Product and cart views run before the shopper picks aCuotaz. Do not send name or email here.
         $url = '/pos/pay-with-apurata-add-on/' . $total . '?page='. $pageType;
-        $customer = new Customer($params['cart']->id_customer);
-        if ($customer) {
-            $url .= '&user__id=' . urlencode((string) $params['cart']->id_customer) .
-                '&user__email=' . urlencode((string) $customer->email) .
-                '&user__first_name=' . urlencode((string) $customer->firstname) .
-                '&user__last_name=' . urlencode((string) $customer->lastname);
-        }
         try{
             $url .= '&user__session_id=' . urldecode(Context::getContext()->cookie->id_guest);
         }catch(\Throwable $e){
@@ -551,11 +527,16 @@ EOF;
         }
         if ($pageType == 'product') {
             $url .= '&variable_amount=' . urldecode((string) $variable_price);
-            $product = new Product($_GET['id_product']);
+            $idProduct = (int) Tools::getValue('id_product');
+            $idLang = (int) $this->context->language->id;
+            $product = new Product($idProduct, false, $idLang);
 
-            if ($product) {
-                $url .= '&product__id=' . urlencode($product->id_shop_default) .
-                    '&product__name=' . urlencode($product->name[1]);
+            if (Validate::isLoadedObject($product)) {
+                $productName = is_array($product->name)
+                    ? (string) ($product->name[$idLang] ?? reset($product->name))
+                    : (string) $product->name;
+                $url .= '&product__id=' . urlencode((string) $product->id) .
+                    '&product__name=' . urlencode($productName);
             }
         }
         $number_of_items = $params['cart']->nbProducts();
@@ -563,25 +544,23 @@ EOF;
             if ($number_of_items > 1)
                 $url .= '&multiple_products=' . urldecode('TRUE');
             $products = $params['cart']->getProducts(true);
-            $string_array = '[';
-            for($i=0; $i<sizeof($products); $i++) {
-                $product = $products[$i];
-                if ($i > 0)
-                    $string_array .= ',';
-                $string_array .= sprintf('{"id":"%s","name":"%s","amount":%s}', $product['id_product'], $product['name'], $product['price_with_reduction']);
+            $items = array();
+            foreach ($products as $product) {
+                $items[] = array(
+                    'id' => (string) $product['id_product'],
+                    'name' => (string) $product['name'],
+                    'amount' => $product['price_with_reduction'],
+                );
             }
-            $url .= '&products=' . urlencode($string_array . ']');
+            $url .= '&products=' . urlencode(json_encode($items));
         }
         list($resp_code, $this->pay_with_apurata_addon) = $this->makeCurlToApurata("GET", $url);
-        if ($resp_code == 200) {
-            $this->smarty->assign([
-                'response' => $this->pay_with_apurata_addon,
-            ]);
-        } else {
-            $this->smarty->assign([
-                'response' => $resp_code,
-            ]);
+        if ($resp_code != 200) {
+            return '';
         }
+        $this->smarty->assign([
+            'response' => $this->pay_with_apurata_addon,
+        ]);
         return $this->display(__FILE__, 'addon.tpl');
     }
     public function hookDisplayShoppingCartFooter($params)
@@ -593,33 +572,10 @@ EOF;
     public function hookdisplayProductPriceBlock($params)
     {
         if ((isset($params['type']) && $params['type'] == 'price')) {
-            $final_price = Product::getPriceStatic($_GET['id_product']);
+            $final_price = Product::getPriceStatic((int) Tools::getValue('id_product'));
             return $this->generateApurataAddon('product', $params, $final_price);
         }
         return;
     }
 
-    public function hookDisplayAdminLogin()
-    {
-        $php_version = phpversion();
-        $url = "/pos/client/" . Configuration::get('APURATA_CLIENT_ID') . "/context";
-        $this->makeCurlToApurata("POST", $url, array(
-            "php_version" => $php_version,
-            "prestashop_version" => _PS_VERSION_,
-            "ps_apurata_version" => $this->version,
-        ), TRUE);
-    }
-    public function hookDisplayHeader(){
-        $path = '/vendor/pixels/apurata-pixel.txt';
-        $static_domain = 'https://static.apurata.com';
-        list($httpCode, $response) = $this->makeCurlToApurata("GET", $path, null, false, $static_domain);
-        if ($httpCode != 200) {
-            $response = '';
-            error_log("Apurataresponded with http_code ". $httpCode);
-        }
-        $this->smarty->assign([
-            'response' => $response,
-        ]);
-        return $this->display(__FILE__, 'apurata_pixel.tpl');
-    }
 }

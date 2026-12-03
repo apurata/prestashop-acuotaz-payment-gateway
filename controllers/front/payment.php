@@ -38,7 +38,7 @@ class Ps_ApurataPaymentModuleFrontController extends ModuleFrontController
 
 		$total = sprintf(
 			$this->getTranslator()->trans('%1$s (tax incl.)', array(), 'Modules.Wirepayment.Shop'),
-			Tools::displayPrice($cart->getOrderTotal(true, Cart::BOTH))
+			$this->module->formatPrice($cart->getOrderTotal(true, Cart::BOTH))
 		);
 
 		$this->context->smarty->assign(array(
@@ -52,6 +52,6 @@ class Ps_ApurataPaymentModuleFrontController extends ModuleFrontController
 			'this_path_ssl' => Tools::getShopDomainSsl(true, true).__PS_BASE_URI__.'modules/'.$this->module->name.'/'
 		));
 
-		$this->setTemplate('payment_execution.tpl');
+		$this->setTemplate('module:ps_apurata/views/templates/front/payment_execution.tpl');
 	}
 }

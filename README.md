@@ -3,7 +3,7 @@ _Evaluate your customers and finance their purchase with fortnightly instalments
 
 ## Local development
 
-PrestaShop 1.7 + this module (bind-mounted as `ps_apurata`).
+PrestaShop 9.1.5 (PHP 8.3) + this module (bind-mounted as `ps_apurata`).
 
 ```bash
 docker compose up -d
@@ -54,8 +54,8 @@ docker compose down -v       # wipe volumes (full reinstall next up)
 _These instructions will allow you to upload the [aCuotaz](https://apurata.com/app) module into your Prestashop store._
 
 ### Requirements 📋
-* Prestashop version: 1.7.1.0 - 1.7.6.7 (latest version)
-* Minimum version of PHP: 7.2
+* Prestashop version: 8.0.0 - 9.1.5
+* Minimum version of PHP: 8.1
 
 ### Installation 🛠️
 

@@ -23,6 +23,11 @@
  */
 class Ps_ApurataUpdateOrderModuleFrontController extends ModuleFrontController
 {
+    public $ssl = true;
+    public $display_header = false;
+    public $display_footer = false;
+    public $content_only = true;
+
 	/**
 	 * @see FrontController::postProcess()
 	 */
@@ -31,73 +36,96 @@ class Ps_ApurataUpdateOrderModuleFrontController extends ModuleFrontController
         // Same contract as Magento/OpenCart: Apurata-Auth Bearer must match the module token
         // before any cart/order mutation (DEV-1018 / CWE-306).
         if (!$this->isAuthorizedApurataWebhook()) {
-            http_response_code(401);
-            exit;
+            $this->finish(401);
         }
 
-        $id_cart = Tools::getValue('order_id');
-        $event = Tools::getValue('event');
-        $new_order_state = 0;
+        $id_cart = (int) Tools::getValue('order_id');
+        $event = (string) Tools::getValue('event');
         $cart = new Cart($id_cart);
-        $customer = new Customer($cart->id_customer);
-        if (!Validate::isLoadedObject($customer))
-                Tools::redirect('index.php?controller=order&step=1');
-        $currency = $this->context->currency;
-        $total = (float)$cart->getOrderTotal(true, Cart::BOTH);
-        $validation = null;
-        switch ($event) {
-            case 'onhold':
-                $id_order = (int)Order::getIdByCartId($id_cart);
-                // Check if the order has already been created
-                if($id_order==0)
-                    $validation=$this->module->validateOrder(
-                        $id_cart,
-                        Configuration::get('PS_OS_APURATA'),
-                        $total,
-                        $this->module->displayName,
-                        NULL,
-                        NULL,
-                        (int)$currency->id,
-                        false,
-                        $customer->secure_key
-                    );
-                // Do not put secure_key in response headers — it is a customer credential.
-                header('Apurata-Log: created=' .( $validation ? 'true':'false') .
-                    ' PS_OS_APURATA=' . Configuration::get('PS_OS_APURATA') .
-                    ' id_cart=' . $id_cart .
-                    ' module->displayName= ' . $this->module->displayName
-                );
-                http_response_code(200);
-                exit;
-            case 'validated':
-                $new_order_state = 2;
-                break;
-            case 'rejected':
-                $new_order_state = 8;
-                break;
-            case 'canceled':
-                $new_order_state = 6;
-                break;
-            //--states not implemented--
-            case 'created':
-                http_response_code(200);
-                exit;
-            case 'approved':
-                http_response_code(200);
-                exit;
-            case 'funded':
-                http_response_code(200);
-                exit;
-            //--------------------------
-            default:
-                return;
+        if (!Validate::isLoadedObject($cart)) {
+            $this->finish(400);
         }
-        $id_order = (int)Order::getIdByCartId($id_cart);
+        $customer = new Customer($cart->id_customer);
+        if (!Validate::isLoadedObject($customer)) {
+            $this->finish(400);
+        }
+
+        $stateByEvent = array(
+            'validated' => 'PS_OS_PAYMENT',
+            'funded' => 'PS_OS_PAYMENT',
+            'rejected' => 'PS_OS_ERROR',
+            'canceled' => 'PS_OS_CANCELED',
+        );
+
+        if ($event === 'onhold') {
+            $this->createApurataOrder($cart, $customer);
+            $this->finish(200);
+        }
+        if ($event === 'created' || $event === 'approved') {
+            $this->finish(200);
+        }
+        if (!isset($stateByEvent[$event])) {
+            $this->finish(400);
+        }
+
+        $order = $this->loadApurataOrder($id_cart);
+        if (!$order) {
+            $this->finish(409);
+        }
         $history = new OrderHistory();
-        $history->changeIdOrderState($new_order_state, $id_order);
-        http_response_code(200);
-        exit;
+        $history->id_order = (int) $order->id;
+        $history->changeIdOrderState((int) Configuration::get($stateByEvent[$event]), $order, true);
+        // changeIdOrderState updates the order. add() writes the history row the merchant sees.
+        $history->add();
+        $this->finish(200);
 	}
+
+    private function createApurataOrder($cart, $customer)
+    {
+        $existing = $this->loadApurataOrder((int) $cart->id);
+        if ($existing) {
+            return;
+        }
+        $id_order = (int) Order::getIdByCartId((int) $cart->id);
+        if ($id_order) {
+            $this->finish(409);
+        }
+        $currency = new Currency((int) $cart->id_currency);
+        $this->module->validateOrder(
+            (int) $cart->id,
+            (int) Configuration::get('PS_OS_APURATA'),
+            (float) $cart->getOrderTotal(true, Cart::BOTH),
+            $this->module->displayName,
+            null,
+            array(),
+            (int) $currency->id,
+            false,
+            $customer->secure_key
+        );
+    }
+
+    /**
+     * Order created by this module, or null when missing or owned by another module.
+     */
+    private function loadApurataOrder($id_cart)
+    {
+        $id_order = (int) Order::getIdByCartId((int) $id_cart);
+        if (!$id_order) {
+            return null;
+        }
+        $order = new Order($id_order);
+        if (!Validate::isLoadedObject($order) || $order->module !== $this->module->name) {
+            return null;
+        }
+
+        return $order;
+    }
+
+    private function finish($statusCode)
+    {
+        http_response_code((int) $statusCode);
+        exit;
+    }
 
     /**
      * True when Apurata-Auth Bearer matches APURATA_CLIENT_TOKEN (server-to-server webhook).
